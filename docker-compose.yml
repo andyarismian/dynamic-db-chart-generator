@@ -1,0 +1,139 @@
+version: '3.8'
+
+services:
+  # Redis - Session Management
+  redis:
+    image: redis:7-alpine
+    container_name: db_to_chart_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    networks:
+      - db_to_chart
+
+  # MySQL Database (Optional)
+  mysql:
+    image: mysql:8.0
+    container_name: db_to_chart_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: test_db
+      MYSQL_USER: dbuser
+      MYSQL_PASSWORD: dbpassword
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/mysql/init:/docker-entrypoint-initdb.d
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - db_to_chart
+
+  # PostgreSQL Database (Optional)
+  postgresql:
+    image: postgres:16-alpine
+    container_name: db_to_chart_postgresql
+    environment:
+      POSTGRES_DB: test_db
+      POSTGRES_USER: dbuser
+      POSTGRES_PASSWORD: dbpassword
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgresql_data:/var/lib/postgresql/data
+      - ./database/postgresql/init:/docker-entrypoint-initdb.d
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dbuser -d test_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - db_to_chart
+
+  # Backend - FastAPI
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: db_to_chart_backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DEBUG=true
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_DB=0
+      - REDIS_PASSWORD=
+      - DB_CONFIG_TTL=3600
+      - DB_CONNECTION_TIMEOUT=30
+      - CORS_ORIGINS=http://localhost:5173,http://localhost:3000
+      - LLM_ENABLED=true
+      - LLM_MODEL_PATH=./models/qwen2.5-1.5b-instruct-q5_k_m.gguf
+      - LLM_CONTEXT_LENGTH=4096
+      - LLM_THREADS=4
+      - LLM_BATCH_SIZE=512
+      - LLM_MAX_TOKENS=1024
+      - LLM_TEMPERATURE=0.2
+    volumes:
+      - ./backend:/app
+      - backend_cache:/root/.cache
+    depends_on:
+      redis:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      postgresql:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - db_to_chart
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  # Frontend - Vue3 + Vite
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: db_to_chart_frontend
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://localhost:8000
+      - CHOKIDAR_USEPOLLING=true
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - db_to_chart
+    command: npm run dev -- --host 0.0.0.0
+
+volumes:
+  redis_data:
+    driver: local
+  mysql_data:
+    driver: local
+  postgresql_data:
+    driver: local
+  backend_cache:
+    driver: local
+
+networks:
+  db_to_chart:
+    driver: bridge

@@ -1,0 +1,33 @@
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: db_to_chart_frontend
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    env_file:
+      - .env
+      - ../.env  # Load dari root juga jika ada
+    environment:
+      - VITE_API_URL=${BACKEND_URL:-http://localhost:8000}
+      - CHOKIDAR_USEPOLLING=true
+    volumes:
+      # Development mode: mount source untuk hot reload
+      - .:/app
+      - /app/node_modules
+    restart: unless-stopped
+    networks:
+      - db_to_chart
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+        reservations:
+          memory: 512M
+
+networks:
+  db_to_chart:
+    driver: bridge
+    # external: true  # Use network dari backend (disabled untuk standalone testing)
