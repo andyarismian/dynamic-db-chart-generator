@@ -253,6 +253,30 @@ class QueryAnalyzer:
                         conditions.append(clause)
         
         # SECOND: Pattern definitions for value matching (process AFTER empty/null patterns)
+        # Handle partial-match filters like "kolom berisi X" / "kolom contains X" before exact-match patterns
+        contains_patterns = [
+            # "yang nationality berisi australia", "kolom contains australia", "kolom mengandung australia"
+            (r'(?:yang\s+)?(\w+)(?:nya)?\s+(?:berisi|mengandung|contains|like)\s+([\w\s]+?)(?:\s+(?:dan|or|lalu|buat|list|lihat|show|tampil)|$)', 2),
+        ]
+
+        for pattern, num_groups in contains_patterns:
+            matches = re.finditer(pattern, message_lower)
+            for match in matches:
+                column = match.group(1).strip()
+                value = match.group(2).strip()
+
+                # Skip empty/null keywords (handled earlier)
+                if value.lower() in ['kosong', 'empty', 'null']:
+                    continue
+
+                matched_col = self._fuzzy_match_column(column, column_names)
+                if matched_col:
+                    value = re.sub(r'^(is|the)\s+', '', value).strip()
+                    clause = f"UPPER({matched_col}) LIKE UPPER('%{value}%')"
+                    if clause not in conditions:
+                        conditions.append(clause)
+
+        # Pattern definitions for exact value matching (processed after empty/null and contains patterns)
         patterns = [
             # "dimana X adalah Y" or "dimana Xnya adalah Y"
             (r'dimana\s+(\w+)(?:nya)?\s+(?:adalah|=|equal to)\s+([\w\s]+?)(?:\s+(?:dan|or|lalu|buat|list|lihat|show|tampil)|$)', 2),

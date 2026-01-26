@@ -7,8 +7,11 @@ import router from './router'
 import 'bootstrap/dist/css/bootstrap.min.css'
 import 'bootstrap/dist/js/bootstrap.bundle.min.js'
 
-// Import Bootstrap Icons
-import 'bootstrap-icons/font/bootstrap-icons.css'
+// Import Bootstrap Icons from CDN
+const link = document.createElement('link')
+link.rel = 'stylesheet'
+link.href = 'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css'
+document.head.appendChild(link)
 
 const app = createApp(App)
 
